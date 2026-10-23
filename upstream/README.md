@@ -9,9 +9,14 @@
 >
 > The exact patch as mailed is in [`sent/`](sent/).
 >
-> **Patch 2/2 not sent yet.** It applies to `net-next` (`c29fbea7e`) and
-> passes the selftests there. Send it as an RFC once patch 1 has been
-> answered, so reviewers are not asked about both at once.
+> **Patch 2/2 sent** on 2026-10-24 as
+> [`[RFC PATCH net-next] wireguard: run crypto in the peers' NAPI polls on single-CPU systems`](https://lore.kernel.org/netdev/20261023212117.3135-1-apasichnik9@gmail.com/),
+> on its own, based on patch 1. Tested on `net-next` `d8674294a`; still applies
+> to `734bef548` (2026-10-22). A ping for patch 1 went to its thread the same day.
+>
+> The kernel no longer accepts an `Assisted-by:` tag (checkpatch reports it as an
+> error). Disclose AI help as a paragraph in the changelog instead, as
+> `Documentation/process/generated-content.rst` asks.
 
 Two patches, generated on Linux 6.18.54. Patch 1 is a fix for `net`;
 patch 2 is an RFC for `net-next`; both apply to those trees unchanged:
@@ -59,10 +64,10 @@ flushed more often). A static key selects the mode when
    make -C tools/testing/selftests/wireguard/qemu -j"$(nproc)"
    make -C tools/testing/selftests/wireguard/qemu -j"$(nproc)" NR_CPUS=1
    ```
-4. Keep the `Assisted-by: LLM` lines. The kernel requires them for AI-assisted
-   work (`Documentation/process/coding-assistants.rst`). Read every line, then
-   sign off yourself; a tool must not add a `Signed-off-by`:
-   `git rebase --exec 'git commit --amend --no-edit -s' HEAD~2`.
+4. Disclose the AI help in a changelog paragraph (no `Assisted-by:` tag; see
+   `Documentation/process/generated-content.rst`). Read every line, then sign
+   off yourself; a tool must not add a `Signed-off-by`:
+   `git commit --amend --no-edit -s`.
 5. Run `scripts/checkpatch.pl --strict` on the result. On 6.18.54 with a
    mainline `checkpatch.pl`, the only findings are the missing `Signed-off-by`
    and the `Fixes:` id, which it cannot resolve without a git tree. The id is

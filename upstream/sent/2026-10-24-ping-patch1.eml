@@ -1,0 +1,14 @@
+From: Andrii Pasichnyk <apasichnik9@gmail.com>
+Subject: Re: [PATCH net] wireguard: peer: free packets left on the per-peer queues on removal
+In-Reply-To: <20261003201625.4572-1-apasichnik9@gmail.com>
+References: <20261003201625.4572-1-apasichnik9@gmail.com>
+
+Hi Jason,
+
+Gentle ping on this one. Patchwork shows it as awaiting upstream, so I
+assume it should go through your tree. It still applies to net and
+net-next unchanged; if you would rather have it taken through net
+directly, or want anything changed, please let me know.
+
+Thanks,
+Andrii
