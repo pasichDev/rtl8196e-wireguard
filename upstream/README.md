@@ -14,6 +14,13 @@
 > on its own, based on patch 1. Tested on `net-next` `d8674294a`; still applies
 > to `734bef548` (2026-10-22). A ping for patch 1 went to its thread the same day.
 >
+> **Reply with a netns.sh test** sent on 2026-11-10 to Jason's question in the
+> patch 1 thread (Message-ID `20261110180034.76136-1-apasichnik9@gmail.com`):
+> [`sent/2026-11-10-reply-netns-test.eml`](sent/2026-11-10-reply-netns-test.eml),
+> diff [`netns-peer-remove.diff`](netns-peer-remove.diff), runs in
+> [`netns-test-report.md`](netns-test-report.md). It corrects the commit
+> message numbers: the old reproducer only loaded the first removal.
+>
 > The kernel no longer accepts an `Assisted-by:` tag (checkpatch reports it as an
 > error). Disclose AI help as a paragraph in the changelog instead, as
 > `Documentation/process/generated-content.rst` asks.
