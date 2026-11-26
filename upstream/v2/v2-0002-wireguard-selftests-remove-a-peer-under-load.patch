@@ -1,0 +1,71 @@
+From a487fe5d47fa711b3eaea344edea9383f74b5403 Mon Sep 17 00:00:00 2001
+From: Andrii Pasichnyk <apasichnik9@gmail.com>
+Date: Thu, 26 Nov 2026 11:07:33 +0200
+Subject: [PATCH net v2 2/2] wireguard: selftests: remove a peer under load
+
+Remove a peer while a UDP flood keeps its receive queue busy, re-add it,
+and repeat ten times. Packets left on the per-peer queues keep the peer
+and its keypair alive, which the created/destroyed object check at the
+end of netns.sh reports as "merely created".
+
+The ping after the re-add makes the new peer handshake at once. Without
+it the other side keeps using the old keypair until its own timers start
+a handshake, nothing flows in the meantime, and only the first removal
+happens under load.
+
+netns.sh sets message_cost to 0, so every removal under load logs up to
+about 1000 "Packet has unallowed src IP" lines. Ten of them overflow the
+256 KB kernel log buffer; the object check then reads an incomplete log,
+reports peers as "merely destroyed" and can miss real leaks. Raise
+CONFIG_LOG_BUF_SHIFT to 20.
+
+The loop adds about 13 seconds to a run. Without the previous patch it
+fails in every run with 1 vCPU.
+
+Signed-off-by: Andrii Pasichnyk <apasichnik9@gmail.com>
+---
+ tools/testing/selftests/wireguard/netns.sh         | 14 ++++++++++++++
+ .../testing/selftests/wireguard/qemu/kernel.config |  2 +-
+ 2 files changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/tools/testing/selftests/wireguard/netns.sh b/tools/testing/selftests/wireguard/netns.sh
+index a8f550aec..8303802c0 100755
+--- a/tools/testing/selftests/wireguard/netns.sh
++++ b/tools/testing/selftests/wireguard/netns.sh
+@@ -207,6 +207,20 @@ n0 iptables -F INPUT
+ ip1 link set wg0 mtu $orig_mtu
+ ip2 link set wg0 mtu $orig_mtu
+ 
++# Remove a peer while a UDP flood keeps its receive queue busy, then re-add it;
++# packets left on the per-peer queues would keep it from being destroyed,
++# which the created/destroyed check at the end catches.
++for ((i = 0; i < 10; ++i)); do
++	n1 iperf3 -s -1 -B 192.168.241.1 &
++	pids=( $! ); waitiperf $netns1 $!
++	n2 iperf3 -Z -t 2 -b 0 -u -l 64 -P 4 -c 192.168.241.1 >/dev/null 2>&1 &
++	pids+=( $! ); sleep 1
++	n1 wg set wg0 peer "$pub2" remove
++	kill "${pids[@]}" 2>/dev/null || true; wait "${pids[@]}" || true
++	n1 wg set wg0 peer "$pub2" preshared-key <(echo "$psk") allowed-ips 192.168.241.2/32,fd00::2/128 endpoint 127.0.0.1:2
++	n1 ping -c 1 -W 1 192.168.241.2
++done
++
+ # Test using IPv4 that roaming works
+ ip0 -4 addr del 127.0.0.1/8 dev lo
+ ip0 -4 addr add 127.212.121.99/8 dev lo
+diff --git a/tools/testing/selftests/wireguard/qemu/kernel.config b/tools/testing/selftests/wireguard/qemu/kernel.config
+index 368fd9d60..c69a408a5 100644
+--- a/tools/testing/selftests/wireguard/qemu/kernel.config
++++ b/tools/testing/selftests/wireguard/qemu/kernel.config
+@@ -67,7 +67,7 @@ CONFIG_SYSCTL=y
+ CONFIG_SYSFS=y
+ CONFIG_TMPFS=y
+ CONFIG_CONSOLE_LOGLEVEL_DEFAULT=15
+-CONFIG_LOG_BUF_SHIFT=18
++CONFIG_LOG_BUF_SHIFT=20
+ CONFIG_PRINTK_TIME=y
+ CONFIG_BLK_DEV_INITRD=y
+ CONFIG_LEGACY_VSYSCALL_NONE=y
+-- 
+2.43.0
+

@@ -21,6 +21,14 @@
 > [`netns-test-report.md`](netns-test-report.md). It corrects the commit
 > message numbers: the old reproducer only loaded the first removal.
 >
+> **v2 sent** on 2026-11-26 as a new thread,
+> `[PATCH net v2 0/2] wireguard: free queued packets on peer removal, and test it`
+> (Message-ID `20261126094722.73025-1-apasichnik9@gmail.com`), on `net`
+> `e50972666`: patch 1 is the same fix with the corrected commit message,
+> patch 2 adds the removal loop to `netns.sh`. The series as mailed is in
+> [`v2/`](v2/). Selftests there: both patches pass with 4 and 1 vCPUs; with
+> patch 2 alone, 1 vCPU fails with 4 leaked peers in 10 removals.
+>
 > The kernel no longer accepts an `Assisted-by:` tag (checkpatch reports it as an
 > error). Disclose AI help as a paragraph in the changelog instead, as
 > `Documentation/process/generated-content.rst` asks.
