@@ -1,0 +1,87 @@
+From aebb191c1c65d7d044badb33341c1a9a594e38c6 Mon Sep 17 00:00:00 2001
+From: Andrii Pasichnyk <apasichnik9@gmail.com>
+Date: Fri, 2 Oct 2026 19:36:27 +0300
+Subject: [PATCH net v3 1/2] wireguard: peer: free packets left on the receive
+ queue on removal
+
+peer_remove_after_dead() flushes the crypt workqueue and then disables
+the peer's NAPI. Once a disable is pending, __napi_poll() completes the
+instance after the poll returns even if it used its whole budget, so a
+peer removed while more than one budget of decrypted packets waits on
+rx_queue keeps the rest there. Each entry holds a keypair and a peer
+reference, so the peer is never released; the WARN_ON in rcu_release()
+that checks for leftovers is never reached either.
+
+Free what is left on rx_queue once the NAPI is gone and nothing reads
+the queue any more. tx_queue needs no such step: transmit_packet_work
+drains it without a budget, and its entries keep the peer alive until
+then.
+
+Hit on a single-CPU MIPS router (Realtek RTL8196E) in everyday use as a
+WireGuard gateway, then reproduced with the WireGuard selftest VM (x86
+KVM): remove a peer while a UDP flood keeps its receive queue busy,
+re-add it, bring the session back up, repeat, then run the selftest's
+created/destroyed object check. With 1 vCPU the unpatched kernel leaks a
+peer and its keypair in 25-40% of such removals ("wg0: Peer 11: merely
+created"); with this patch, 0 in 210. The next patch adds the loop to
+netns.sh.
+
+Fixes: e7096c131e51 ("net: WireGuard secure network tunnel")
+Signed-off-by: Andrii Pasichnyk <apasichnik9@gmail.com>
+---
+ drivers/net/wireguard/peer.c | 25 +++++++++++++++++++++++--
+ 1 file changed, 23 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/wireguard/peer.c b/drivers/net/wireguard/peer.c
+index 1cb502a93..6bafe5724 100644
+--- a/drivers/net/wireguard/peer.c
++++ b/drivers/net/wireguard/peer.c
+@@ -91,6 +91,19 @@ static void peer_make_dead(struct wg_peer *peer)
+ 	/* The caller must now synchronize_net() for this to take effect. */
+ }
+ 
++/* Each receive queue entry holds a keypair and a peer reference. */
++static void peer_purge_rx_queue(struct wg_peer *peer)
++{
++	struct sk_buff *skb;
++
++	while ((skb = wg_prev_queue_peek(&peer->rx_queue)) != NULL) {
++		wg_prev_queue_drop_peeked(&peer->rx_queue);
++		wg_noise_keypair_put(PACKET_CB(skb)->keypair, false);
++		wg_peer_put(peer);
++		dev_kfree_skb(skb);
++	}
++}
++
+ static void peer_remove_after_dead(struct wg_peer *peer)
+ {
+ 	WARN_ON(!peer->is_dead);
+@@ -108,8 +121,9 @@ static void peer_remove_after_dead(struct wg_peer *peer)
+ 	/* The transition between packet encryption/decryption queues isn't
+ 	 * guarded by is_dead, but each reference's life is strictly bounded by
+ 	 * two generations: once for parallel crypto and once for serial
+-	 * ingestion, so we can simply flush twice, and be sure that we no
+-	 * longer have references inside these queues.
++	 * ingestion, so we can simply flush twice, and be sure that no crypto
++	 * worker still holds a packet of this peer. The per-peer queues may
++	 * still hold packets after that; see below.
+ 	 */
+ 
+ 	/* a) For encrypt/decrypt. */
+@@ -122,6 +136,13 @@ static void peer_remove_after_dead(struct wg_peer *peer)
+ 	 * here from process context.
+ 	 */
+ 	netif_napi_del(&peer->napi);
++	/* A NAPI that is being disabled completes after the poll in progress,
++	 * even if that poll used its whole budget, so rx_queue may still hold
++	 * packets, and nothing reads it any more. tx_queue is left alone: a
++	 * transmit_packet_work queued during the second flush may still be
++	 * draining it, and its entries keep the peer alive until it has.
++	 */
++	peer_purge_rx_queue(peer);
+ 
+ 	/* Ensure any workstructs we own (like transmit_handshake_work or
+ 	 * clear_peer_work) no longer are in use.
+-- 
+2.43.0
+

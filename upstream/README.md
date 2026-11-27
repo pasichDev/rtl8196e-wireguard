@@ -29,6 +29,16 @@
 > [`v2/`](v2/). Selftests there: both patches pass with 4 and 1 vCPUs; with
 > patch 2 alone, 1 vCPU fails with 4 leaked peers in 10 removals.
 >
+> **v3 sent** on 2026-11-27 as a new thread,
+> `[PATCH net v3 0/2] wireguard: free receive queue packets on peer removal, and test it`
+> (Message-ID `20261127102243.49405-1-apasichnik9@gmail.com`), on `net`
+> `e9e45fcb6`. The Sashiko review bot found that the `tx_queue` purge of v2
+> could race with a `transmit_packet_work` queued during the second flush, so
+> patch 1 now purges `rx_queue` only; patch 2 uses `CONFIG_LOG_BUF_SHIFT=21`.
+> The series and the three replies sent to the v2 thread are in [`v3/`](v3/).
+> Selftests there: both patches pass with 4 and 1 vCPUs and in a 200-removal
+> run with 1 vCPU; with patch 2 alone, 1 vCPU fails with a leaked peer.
+>
 > The kernel no longer accepts an `Assisted-by:` tag (checkpatch reports it as an
 > error). Disclose AI help as a paragraph in the changelog instead, as
 > `Documentation/process/generated-content.rst` asks.

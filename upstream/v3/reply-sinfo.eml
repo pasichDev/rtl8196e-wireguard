@@ -1,0 +1,15 @@
+Subject: Re: [PATCH net v2 0/2] wireguard: free queued packets on peer removal, and test it
+In-Reply-To: <179568676064.3294.9567118397760540141@kernel.org>
+References: <20261126094722.73025-1-apasichnik9@gmail.com> <179568676064.3294.9567118397760540141@kernel.org>
+
+netdev-bot+sinfo@kernel.org wrote:
+>  - How the issue was discovered, e.g. hit in production, hit during
+>    development, syzbot report, manual code inspection, LLM or static
+>    analysis tool scan.
+
+The leak was hit on a single-CPU MIPS router (Realtek RTL8196E) in
+everyday use as a WireGuard gateway, and then reproduced with the
+WireGuard selftest VM. v3 says so in the commit message of patch 1.
+
+Thanks,
+Andrii
