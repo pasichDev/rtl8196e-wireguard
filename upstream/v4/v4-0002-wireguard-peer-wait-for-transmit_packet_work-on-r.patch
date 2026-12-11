@@ -1,0 +1,57 @@
+From 8d9f0d479dbfdebbbb3669b5b1c168fb50bfe0d6 Mon Sep 17 00:00:00 2001
+From: Andrii Pasichnyk <apasichnik9@gmail.com>
+Date: Fri, 11 Dec 2026 10:40:27 +0200
+Subject: [PATCH net v4 2/3] wireguard: peer: wait for transmit_packet_work on
+ removal
+
+peer_remove_after_dead() flushes packet_crypt_wq twice, the second time
+to wait for the peer's transmit_packet_work. That does not always cover
+it. All peers share one encrypt ring, so an encrypt worker that was
+queued for another peer after the first flush began can take a packet of
+the peer being removed. The second flush waits for that worker, but the
+transmit_packet_work it queues is queued after the second flush began,
+and nothing waits for that.
+
+wg_packet_tx_worker() can then still be running when
+peer_remove_after_dead() drops its reference. The worker's
+wg_peer_put() for the last entry on tx_queue is then the final one, and
+the loop goes on to peek peer->tx_queue. If a grace period ends in
+between, for instance across the cond_resched() in the loop,
+rcu_release() has zeroed and freed the peer by then.
+
+Flush transmit_packet_work after the second workqueue flush. By then no
+encrypt worker holds a packet of this peer, so the work cannot be queued
+again, and tx_queue is empty when the flush returns.
+
+Pointed out by the Sashiko review of v3 of the previous patch. I have
+not reproduced it; the change follows from reading the code.
+
+Fixes: e7096c131e51 ("net: WireGuard secure network tunnel")
+Link: https://lore.kernel.org/netdev/179586151692.3135.13303430947283381708@kernel.org/
+Signed-off-by: Andrii Pasichnyk <apasichnik9@gmail.com>
+---
+ drivers/net/wireguard/peer.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/drivers/net/wireguard/peer.c b/drivers/net/wireguard/peer.c
+index a1eb33b07..42bcc33df 100644
+--- a/drivers/net/wireguard/peer.c
++++ b/drivers/net/wireguard/peer.c
+@@ -130,6 +130,14 @@ static void peer_remove_after_dead(struct wg_peer *peer)
+ 	flush_workqueue(peer->device->packet_crypt_wq);
+ 	/* b.1) For send (but not receive, since that's napi). */
+ 	flush_workqueue(peer->device->packet_crypt_wq);
++	/* The encrypt workers share one ring, so a worker queued for another
++	 * peer after the first flush began can take a packet of this peer and
++	 * queue transmit_packet_work after the second flush began, which then
++	 * does not wait for it. wg_packet_tx_worker() reads peer->tx_queue
++	 * after its last wg_peer_put(), so it must be done before we drop our
++	 * reference below.
++	 */
++	flush_work(&peer->transmit_packet_work);
+ 	/* b.2.1) For receive (but not send, since that's wq). */
+ 	napi_disable(&peer->napi);
+ 	/* b.2.1) It's now safe to remove the napi struct, which must be done
+-- 
+2.43.0
+

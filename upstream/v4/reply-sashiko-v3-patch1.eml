@@ -1,0 +1,54 @@
+Subject: Re: [PATCH net v3 1/2] wireguard: peer: free packets left on the receive queue on removal
+In-Reply-To: <179586151692.3135.13303430947283381708@kernel.org>
+References: <20261127102243.49405-2-apasichnik9@gmail.com> <179586151692.3135.13303430947283381708@kernel.org>
+
+Sashiko AI review wrote:
+> [Severity: High]
+>
+> Do tx_queue entries really keep the peer alive until draining is done?
+
+No, that claim was wrong. They keep it alive until the worker's put for
+the last entry, and the worker reads peer->tx_queue once more after
+that. If peer_remove_after_dead() has dropped its reference by then,
+that put is the final one, and the peek that follows can run on a peer
+that rcu_release() has already freed.
+
+> wg_packet_tx_worker() predates this patch, but the new comment relies on
+> this lifetime guarantee to skip tx_queue. Does something need to wait for
+> transmit_packet_work before the final wg_peer_put() in
+> peer_remove_after_dead()?
+
+Yes. v4 adds a patch that calls flush_work(&peer->transmit_packet_work)
+after the second flush of packet_crypt_wq. By then no encrypt worker
+holds a packet of the peer, so the work cannot be queued again. It is a
+separate patch because the window is there without this series too. I
+have not reproduced it; the patch follows from reading the code.
+
+The rx_queue patch no longer says anything about tx_queue.
+
+> [Severity: Low]
+>
+> This isn't a bug in the code, but could the message also mention the
+> other effects of the leak?
+
+Yes, v4 mentions the key material that is never zeroed and the
+handshake entry that stays in index_hashtable.
+
+> [Severity: Low]
+>
+> That list does not include a wg_packet_tx_worker() that is still
+> running, even though the new comment says one can be. Should these two
+> comments be updated to match?
+
+With the flush_work() in place the transmit worker is done at that
+point, so the list is right again, and the comment that said otherwise
+is gone.
+
+On the selftest patch: v4 says in the comment above the loop that the
+leak is only caught reliably with NR_CPUS=1. I have left the Makefile
+default alone.
+
+Thanks,
+Andrii
+
+pw-bot: cr

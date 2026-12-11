@@ -1,0 +1,67 @@
+From b61bd615d17a117224c62529fa6fe01d3b40da8a Mon Sep 17 00:00:00 2001
+From: Andrii Pasichnyk <apasichnik9@gmail.com>
+Date: Fri, 11 Dec 2026 11:16:14 +0200
+Subject: [PATCH net v4 0/3] wireguard: two fixes for peer removal, and a selftest
+
+Removing a peer while its receive queue is busy can leave packets on
+the per-peer receive queue. Each of them holds a keypair and a peer
+reference, so the peer and the keypair are never freed, their key
+material is never zeroed, and the peer stays in index_hashtable. Patch 1
+frees what is left.
+
+Patch 2 closes a window that the Sashiko review of v3 pointed out: the
+peer's transmit_packet_work can still be running when
+peer_remove_after_dead() drops its reference, and the worker reads the
+peer after its own last put. I have not reproduced this one.
+
+Patch 3 adds the test Jason asked for in the v1 thread to netns.sh. It
+covers patch 1 only.
+
+Tested on mainline b3b75d4f18c4 (7.4-rc6+) with the WireGuard selftest
+VM (x86_64 KVM):
+
+  all three, 4 vCPUs:                       pass
+  all three, NR_CPUS=1:                     pass
+  all three, NR_CPUS=1, 200 removals:       pass, nothing leaked
+  all three, NR_CPUS=1, DEBUG_KERNEL=yes:   pass
+  all three, 4 vCPUs, DEBUG_KERNEL=yes:     pass
+  patch 3 only, NR_CPUS=1:                  fail, 4 peers and 4 keypairs
+                                            "merely created"
+
+The DEBUG_KERNEL runs (KASAN, kmemleak, lockdep) reported nothing, but
+the flood is slow there and few packets are queued at the removals, so
+they say little about the leak itself. No run exercises the window
+patch 2 closes.
+
+Changes in v4:
+- Patch 1: the comment and the commit message no longer claim that
+  tx_queue entries keep the peer alive, which was wrong. The commit
+  message mentions the key material and the index_hashtable entry that
+  a leaked peer leaves behind. It also corrects how the bug was found:
+  by an LLM review of the removal path, then checked by hand and on the
+  router, not first hit on the router as v3 and my reply to the v2
+  thread said.
+- Patch 2: new, flush transmit_packet_work before the final put.
+- Patch 3: the comment above the loop says that the leak is only caught
+  reliably with NR_CPUS=1.
+- Rebased on mainline b3b75d4f18c4.
+
+v3: https://lore.kernel.org/netdev/20261127102243.49405-1-apasichnik9@gmail.com/
+v2: https://lore.kernel.org/netdev/20261126094722.73025-1-apasichnik9@gmail.com/
+v1: https://lore.kernel.org/netdev/20261003201625.4572-1-apasichnik9@gmail.com/
+
+Andrii Pasichnyk (3):
+  wireguard: peer: free packets left on the receive queue on removal
+  wireguard: peer: wait for transmit_packet_work on removal
+  wireguard: selftests: remove a peer under load
+
+ drivers/net/wireguard/peer.c                  | 31 +++++++++++++++++--
+ tools/testing/selftests/wireguard/netns.sh    | 16 ++++++++++
+ .../selftests/wireguard/qemu/kernel.config    |  2 +-
+ 3 files changed, 46 insertions(+), 3 deletions(-)
+
+
+base-commit: b3b75d4f18c4fe2f2be3cb718095483d46330808
+-- 
+2.43.0
+

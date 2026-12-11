@@ -39,6 +39,19 @@
 > Selftests there: both patches pass with 4 and 1 vCPUs and in a 200-removal
 > run with 1 vCPU; with patch 2 alone, 1 vCPU fails with a leaked peer.
 >
+> **v4 sent** on 2026-12-11 as a new thread,
+> `[PATCH net v4 0/3] wireguard: two fixes for peer removal, and a selftest`
+> (Message-ID `20261211091914.20358-1-apasichnik9@gmail.com`), on mainline
+> `b3b75d4f18c4`. The Sashiko review of v3 showed that `wg_packet_tx_worker()`
+> can still run after the final `wg_peer_put()`, so v4 adds patch 2,
+> `flush_work(&peer->transmit_packet_work)`; this window was not reproduced.
+> Patch 1 drops the wrong claim about `tx_queue` and says how the bug was
+> found; patch 3 notes `NR_CPUS=1` above the loop. The series and the reply
+> sent to the v3 thread are in [`v4/`](v4/). Selftests: all three patches pass
+> with 4 and 1 vCPUs, in a 200-removal run with 1 vCPU and with
+> `DEBUG_KERNEL=yes` on 1 and 4 vCPUs; with patch 3 alone, 1 vCPU fails with
+> 4 leaked peers.
+>
 > The kernel no longer accepts an `Assisted-by:` tag (checkpatch reports it as an
 > error). Disclose AI help as a paragraph in the changelog instead, as
 > `Documentation/process/generated-content.rst` asks.
